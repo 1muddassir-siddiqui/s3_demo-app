@@ -1,0 +1,434 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>StreamVault — S3 Video Demo</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=DM+Sans:ital,wght@0,300;0,400;0,600;1,300&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg:      #080a0f;
+      --surface: #0f1219;
+      --border:  rgba(255,255,255,0.07);
+      --text:    #e8e6e1;
+      --muted:   #6b7280;
+      --accent:  #e8a838;
+      --radius:  12px;
+      --font-head: 'Bebas Neue', sans-serif;
+      --font-body: 'DM Sans', sans-serif;
+      --font-mono: 'JetBrains Mono', monospace;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--font-body);
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+
+    /* Grain overlay */
+    body::before {
+      content: '';
+      position: fixed; inset: 0;
+      background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.035'/%3E%3C/svg%3E");
+      pointer-events: none; z-index: 9999; opacity: 0.4;
+    }
+
+    /* ── TOPBAR ─────────────────────────────────────────────── */
+    .topbar {
+      position: sticky; top: 0; z-index: 100;
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 0 48px; height: 64px;
+      background: rgba(8,10,15,0.92);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border);
+    }
+    .logo {
+      font-family: var(--font-head);
+      font-size: 24px; letter-spacing: 0.12em;
+      color: var(--accent);
+    }
+    .logo span { color: var(--text); }
+
+    .s3-badge {
+      display: flex; align-items: center; gap: 8px;
+      font-family: var(--font-mono); font-size: 11px;
+      color: var(--muted);
+      background: rgba(59,130,246,0.08);
+      border: 1px solid rgba(59,130,246,0.2);
+      padding: 5px 12px; border-radius: 20px;
+    }
+    .s3-badge .dot {
+      width: 7px; height: 7px; border-radius: 50%;
+      background: #22c55e;
+      box-shadow: 0 0 6px #22c55e;
+      animation: pulse 2s infinite;
+    }
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50%       { opacity: 0.4; }
+    }
+
+    /* ── HERO VIDEO ─────────────────────────────────────────── */
+    .hero {
+      position: relative;
+      aspect-ratio: 16/7;
+      max-height: 540px;
+      overflow: hidden;
+      background: #060810;
+      cursor: pointer;
+    }
+    .hero video {
+      width: 100%; height: 100%;
+      object-fit: cover;
+      opacity: 0.75;
+    }
+    .hero-gradient {
+      position: absolute; inset: 0;
+      background: linear-gradient(
+        to right,
+        rgba(8,10,15,0.85) 0%,
+        rgba(8,10,15,0.3)  50%,
+        transparent        100%
+      );
+      pointer-events: none;
+    }
+    .hero-gradient-bottom {
+      position: absolute; bottom: 0; left: 0; right: 0;
+      height: 40%;
+      background: linear-gradient(to top, var(--bg), transparent);
+      pointer-events: none;
+    }
+    .hero-info {
+      position: absolute; bottom: 48px; left: 56px;
+      max-width: 480px; z-index: 2;
+    }
+    .hero-eyebrow {
+      font-family: var(--font-mono); font-size: 10px;
+      letter-spacing: 0.15em; text-transform: uppercase;
+      color: var(--accent); margin-bottom: 10px;
+    }
+    .hero-title {
+      font-family: var(--font-head);
+      font-size: clamp(36px, 5vw, 64px);
+      line-height: 0.95; letter-spacing: 0.03em;
+      margin-bottom: 12px;
+    }
+    .hero-desc {
+      font-size: 14px; font-weight: 300;
+      color: rgba(232,230,225,0.65);
+      margin-bottom: 24px; line-height: 1.6;
+    }
+    .play-big {
+      display: inline-flex; align-items: center; gap: 10px;
+      background: var(--accent); color: #000;
+      font-family: var(--font-body);
+      font-weight: 700; font-size: 14px; letter-spacing: 0.03em;
+      padding: 13px 28px; border-radius: var(--radius);
+      border: none; cursor: pointer;
+      transition: background 0.2s, transform 0.2s;
+    }
+    .play-big:hover { background: #f0b84a; transform: translateY(-2px); }
+    .play-big svg { width: 16px; height: 16px; fill: #000; }
+
+    /* ── SECTION ────────────────────────────────────────────── */
+    .section { padding: 52px 48px 24px; }
+    .section-label {
+      font-family: var(--font-mono); font-size: 10px;
+      letter-spacing: 0.15em; text-transform: uppercase;
+      color: var(--accent); margin-bottom: 4px;
+    }
+    .section-title {
+      font-family: var(--font-head); font-size: 30px;
+      letter-spacing: 0.05em; margin-bottom: 28px;
+    }
+
+    /* ── TWO CARDS ──────────────────────────────────────────── */
+    .two-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 20px;
+    }
+
+    .vcard {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden; cursor: pointer;
+      transition: transform 0.25s, border-color 0.25s, box-shadow 0.25s;
+    }
+    .vcard:hover {
+      transform: translateY(-4px);
+      border-color: rgba(232,168,56,0.35);
+      box-shadow: 0 20px 48px rgba(0,0,0,0.5), 0 0 0 1px rgba(232,168,56,0.12);
+    }
+
+    .vcard-thumb {
+      position: relative;
+      aspect-ratio: 16/9;
+      background: #0c1018;
+      overflow: hidden;
+    }
+    .vcard-thumb video {
+      width: 100%; height: 100%;
+      object-fit: cover; opacity: 0.8;
+      transition: opacity 0.3s;
+    }
+    .vcard:hover .vcard-thumb video { opacity: 1; }
+
+    .play-overlay {
+      position: absolute; inset: 0;
+      display: flex; align-items: center; justify-content: center;
+      background: rgba(8,10,15,0.35);
+      opacity: 0; transition: opacity 0.25s;
+    }
+    .vcard:hover .play-overlay { opacity: 1; }
+
+    .play-circle {
+      width: 56px; height: 56px; border-radius: 50%;
+      background: var(--accent);
+      display: flex; align-items: center; justify-content: center;
+      box-shadow: 0 0 28px rgba(232,168,56,0.55);
+    }
+    .play-circle svg { width: 20px; height: 20px; fill: #000; margin-left: 3px; }
+
+    .vcard-body { padding: 18px 20px 20px; }
+    .vcard-body h3 { font-size: 16px; font-weight: 600; margin-bottom: 5px; }
+    .vcard-body p  { font-size: 13px; color: var(--muted); line-height: 1.55; }
+
+    /* ── MODAL ──────────────────────────────────────────────── */
+    .backdrop {
+      position: fixed; inset: 0; z-index: 200;
+      background: rgba(4,6,12,0.95);
+      backdrop-filter: blur(8px);
+      display: flex; align-items: center; justify-content: center;
+      opacity: 0; pointer-events: none;
+      transition: opacity 0.28s;
+    }
+    .backdrop.open { opacity: 1; pointer-events: all; }
+
+    .modal {
+      width: min(92vw, 1060px);
+      transform: scale(0.94); transition: transform 0.28s;
+    }
+    .backdrop.open .modal { transform: scale(1); }
+
+    .modal-top {
+      display: flex; justify-content: space-between; align-items: flex-start;
+      margin-bottom: 16px;
+    }
+    .modal-top h2 {
+      font-family: var(--font-head);
+      font-size: 26px; letter-spacing: 0.04em;
+    }
+    .modal-top p { font-size: 13px; color: var(--muted); margin-top: 3px; }
+
+    .close-x {
+      background: rgba(255,255,255,0.08);
+      border: 1px solid var(--border);
+      color: var(--text); border-radius: 50%;
+      width: 38px; height: 38px; font-size: 18px;
+      display: flex; align-items: center; justify-content: center;
+      cursor: pointer; transition: background 0.2s; flex-shrink: 0;
+    }
+    .close-x:hover { background: rgba(255,255,255,0.16); }
+
+    .modal-player {
+      border-radius: var(--radius); overflow: hidden;
+      border: 1px solid var(--border);
+      box-shadow: 0 32px 80px rgba(0,0,0,0.8);
+      background: #000;
+    }
+    .modal-player video { width: 100%; display: block; max-height: 58vh; }
+
+    /* ── FOOTER ─────────────────────────────────────────────── */
+    footer {
+      margin-top: 72px;
+      padding: 28px 48px;
+      border-top: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between;
+      font-size: 12px; color: var(--muted);
+    }
+    .footer-logo { font-family: var(--font-head); font-size: 18px; color: var(--accent); }
+
+    /* ── RESPONSIVE ─────────────────────────────────────────── */
+    @media (max-width: 680px) {
+      .topbar { padding: 0 20px; }
+      .hero-info { left: 24px; bottom: 32px; }
+      .section { padding: 36px 20px 16px; }
+      .two-grid { grid-template-columns: 1fr; }
+      footer { flex-direction: column; gap: 10px; }
+    }
+
+    ::-webkit-scrollbar { width: 5px; }
+    ::-webkit-scrollbar-track { background: var(--bg); }
+    ::-webkit-scrollbar-thumb { background: #1e2535; border-radius: 4px; }
+  </style>
+</head>
+<body>
+
+<!-- TOPBAR -->
+<header class="topbar">
+  <span class="logo">Stream<span>Vault</span></span>
+  <div class="s3-badge">
+    <span class="dot"></span>
+    Videos served from AWS S3
+  </div>
+</header>
+
+
+<!-- ═══════════════════════════════════════════════════════════
+     VIDEO 1 — HERO (featured, autoplays muted in background)
+     Paste your S3 Object URL as the value of src below
+     ═══════════════════════════════════════════════════════════ -->
+<section class="hero" onclick="openModal('v1', 'Video One Title', 'Short description of this video.')">
+  <video
+    id="v1"
+    src="PASTE_S3_OBJECT_URL_FOR_VIDEO_1_HERE"
+    autoplay muted loop playsinline preload="auto"
+  ></video>
+  <div class="hero-gradient"></div>
+  <div class="hero-gradient-bottom"></div>
+  <div class="hero-info">
+    <p class="hero-eyebrow">// featured · AWS S3 hosted</p>
+    <h1 class="hero-title">Video One<br/>Title</h1>
+    <p class="hero-desc">
+      Beautiful footage streamed directly from an Amazon S3 bucket —
+      no CDN, no third-party hosting required.
+    </p>
+    <button class="play-big" onclick="event.stopPropagation(); openModal('v1', 'Video One Title', 'Short description of this video.')">
+      <svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+      Watch Full Video
+    </button>
+  </div>
+</section>
+
+
+<!-- TWO CARD SECTION -->
+<section class="section">
+  <p class="section-label">// s3 hosted content</p>
+  <h2 class="section-title">More Videos</h2>
+
+  <div class="two-grid">
+
+    <!-- ═══════════════════════════════════════════════════════
+         VIDEO 2
+         Paste your S3 Object URL as the value of src below
+         ═══════════════════════════════════════════════════════ -->
+    <div class="vcard" onclick="openModal('v2', 'Video Two Title', 'Short description of this video.')">
+      <div class="vcard-thumb">
+        <video
+          id="v2"
+          src="PASTE_S3_OBJECT_URL_FOR_VIDEO_2_HERE"
+          muted loop preload="metadata"
+          onmouseenter="this.play()" onmouseleave="this.pause()"
+        ></video>
+        <div class="play-overlay">
+          <div class="play-circle">
+            <svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+          </div>
+        </div>
+      </div>
+      <div class="vcard-body">
+        <h3>Video Two Title</h3>
+        <p>Short description of this video hosted on Amazon S3.</p>
+      </div>
+    </div>
+
+    <!-- ═══════════════════════════════════════════════════════
+         VIDEO 3
+         Paste your S3 Object URL as the value of src below
+         ═══════════════════════════════════════════════════════ -->
+    <div class="vcard" onclick="openModal('v3', 'Video Three Title', 'Short description of this video.')">
+      <div class="vcard-thumb">
+        <video
+          id="v3"
+          src="PASTE_S3_OBJECT_URL_FOR_VIDEO_3_HERE"
+          muted loop preload="metadata"
+          onmouseenter="this.play()" onmouseleave="this.pause()"
+        ></video>
+        <div class="play-overlay">
+          <div class="play-circle">
+            <svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+          </div>
+        </div>
+      </div>
+      <div class="vcard-body">
+        <h3>Video Three Title</h3>
+        <p>Short description of this video hosted on Amazon S3.</p>
+      </div>
+    </div>
+
+  </div>
+</section>
+
+
+<!-- FOOTER -->
+<footer>
+  <span class="footer-logo">StreamVault</span>
+  <span>Demo app — AWS Udemy Course</span>
+  <span style="font-family:var(--font-mono)">s3://your-bucket/videos/</span>
+</footer>
+
+
+<!-- MODAL PLAYER -->
+<div class="backdrop" id="backdrop" onclick="handleClick(event)">
+  <div class="modal" id="modal">
+    <div class="modal-top">
+      <div>
+        <h2 id="mTitle"></h2>
+        <p id="mDesc"></p>
+      </div>
+      <button class="close-x" onclick="closeModal()">✕</button>
+    </div>
+    <div class="modal-player">
+      <video id="mVideo" controls autoplay></video>
+    </div>
+  </div>
+</div>
+
+<script>
+  const backdrop = document.getElementById('backdrop');
+  const mVideo   = document.getElementById('mVideo');
+  const mTitle   = document.getElementById('mTitle');
+  const mDesc    = document.getElementById('mDesc');
+
+  function openModal(id, title, desc) {
+    const el  = document.getElementById(id);
+    const src = el ? el.getAttribute('src') : '';
+
+    if (!src || src.startsWith('PASTE_')) {
+      alert('⚠️  Please replace the placeholder src with your real S3 Object URL for ' + id + '.');
+      return;
+    }
+
+    mVideo.src = src;
+    mTitle.textContent = title;
+    mDesc.textContent  = desc;
+    backdrop.classList.add('open');
+    mVideo.play().catch(() => {});
+    document.body.style.overflow = 'hidden';
+  }
+
+  function closeModal() {
+    backdrop.classList.remove('open');
+    mVideo.pause();
+    mVideo.src = '';
+    document.body.style.overflow = '';
+  }
+
+  function handleClick(e) {
+    if (e.target === backdrop) closeModal();
+  }
+
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape') closeModal();
+  });
+</script>
+</body>
+</html>
